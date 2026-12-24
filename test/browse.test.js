@@ -130,6 +130,9 @@ describe('pages', () => {
     const { go } = (await server.api('POST', '/launch', { token, body: { url: 'http://site.test/' } })).json;
     assert.match((await request(go)).text, /\/p\/[\w-]+\/http\/site\.test\//);
     assert.equal((await request(go)).headers.location, server.appOrigin + '/');
+    // (Except for the browser that used it: Chrome starts over from here when a site asks for more details, as Cloudflare's check does.)
+    assert.equal((await request(go, { headers: { cookie: tab.cookie } })).headers.location, at('site.test/'));
+    assert.equal((await request(go.slice(0, -1) + '_', { headers: { cookie: tab.cookie } })).headers.location, server.appOrigin + '/');
   });
   for (const [name, set] of [['streamed', { streamPages: true }], ['whole', { streamPages: false }], ['classic parser', { classicParser: true }]]) {
     test(`rewrites a page (${name})`, async () => {
