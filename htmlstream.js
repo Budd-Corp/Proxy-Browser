@@ -19,14 +19,17 @@
 const { mapRefresh } = require('./lib/urls');
 
 // The attributes looked at on each tag, besides style and integrity (looked at on every tag).
-const EXTRA = { meta: ['http-equiv', 'name', 'charset', 'content'], script: ['type'], link: ['rel', 'imagesrcset'], img: ['srcset', 'data-srcset'],
-  source: ['srcset', 'data-srcset'], iframe: ['srcdoc'], form: ['target'], a: ['target'], area: ['target'], base: ['href'] };
+const EXTRA = { meta: ['http-equiv', 'name', 'charset', 'content'], script: ['type', 'charset'], link: ['rel', 'imagesrcset'], img: ['srcset', 'data-srcset'],
+  source: ['srcset', 'data-srcset'], iframe: ['srcdoc'], form: ['target', 'accept-charset'], a: ['target'], area: ['target'], base: ['href'] };
 // Elements whose content is text up to their closing tag.
-const RAW = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes']);
+// (<noscript> too, where scripts run: whatever is left open in it ends with it. What's in it is still
+// rewritten, as a piece of its own, because scripts take pictures out of it.)
+const RAW = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript']);
 // Inside <svg> and <math> only these are treated so; an HTML tag there ends the drawing.
 const FOREIGN_RAW = new Set(['script', 'style']);
 const BREAKOUT = new Set(('b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre '
   + 'ruby s small span strong strike sub sup table tt u ul var').split(' '));
+const CLOSING = Object.fromEntries([...RAW].map((n) => [n, new RegExp(`</${n}[\\s/>]`, 'i')]));
 const IN_HEAD = new Set(['html', 'head', 'title', 'meta', 'link', 'script', 'style', 'base', 'noscript', 'template']);
 
 const NOTED = { script: 'src', img: 'src', source: 'src', iframe: 'src', link: 'href', a: 'href' }; // where a page names other hosts
@@ -76,28 +79,40 @@ function escapes(t, state) {
   return state;
 }
 
+// The attributes to look at on each tag (made once per list).
+const lookedBy = new WeakMap();
+function lookedAt(urlByTag) {
+  let looked = lookedBy.get(urlByTag); if (looked) return looked;
+  looked = Object.create(null); lookedBy.set(urlByTag, looked);
+  for (const n of new Set([...Object.keys(EXTRA), ...Object.keys(urlByTag)])) looked[n] = new Set([...(EXTRA[n] || []), ...(urlByTag[n] || [])]);
+  return looked;
+}
+
 // h: { pageUrl, base, urlByTag, rewriter(base), srcdoc(html, base) -> html,
 //      inject(base, { origins, imports, scopes }) -> html (none: a fragment a script fetched, only its addresses change),
 //      icon(address on this server) -> the address of the tab icon drawn from it (none: icons stay as they are),
-//      baseFixed: base already is the page's own <base> }
+//      charset: what the page was sent in (none: as its <meta> says),
+//      inNoscript: html is what's inside a <noscript>, baseFixed: base already is the page's own <base> }
 function createStream(h) {
   let buf = '';               // what's not dealt with yet
-  let retryAt = 0;            // (a long unfinished tag or script is looked at again once there's a good deal more)
+  let retryAt = 0;            // (a long unfinished tag is looked at again once there's a good deal more)
+  let tail = null, late = false; // (a script or style: once its closing tag comes, which is looked for in the new piece alone. late: one came that wasn't it)
   let out = '', before = '';  // finished text; before: the part ahead of our own
   let base = h.base, R = h.rewriter(base);
   const origins = new Set([new URL(h.pageUrl).origin]), imports = {}, scopes = {};
   let sawBase = false, usedBase = false, headAt = false, htmlAt = false, injected = !h.inject;
+  let charset = '';           // as a <meta> says (h.charset: as the server knows it)
   let foreign = '', depth = 0; // inside <svg> or <math>, and how many of them
   let plain = false;          // after <plaintext>: everything else is text
-  let inert = '';             // inside a <noscript> or <template> in the head
+  let inert = '';             // inside a <template> in the head
   let raw = '', rawStart = 0, rawFrom = 0, rawText = null, rawDrop = false; // inside a raw element; rawText: what to make of its text, rawDrop: its closing tag goes too
   const st = { ready: false, hold: false, again: false, write, end, take };
-  const looked = Object.create(null);
-  for (const n of new Set([...Object.keys(EXTRA), ...Object.keys(h.urlByTag)])) looked[n] = new Set([...(EXTRA[n] || []), ...(h.urlByTag[n] || [])]);
+  const looked = lookedAt(h.urlByTag);
 
   const noteOrigin = (v) => { const o = R.originOf(String(v).trim()); if (o) origins.add(o); };
   const hosts = new Set(); // the same from addresses already rewritten, as scheme/host
   const noteHost = (v) => { if (v.startsWith(R.prefix)) { const a = R.prefix.length; hosts.add(v.slice(a, v.indexOf('/', v.indexOf('/', a) + 1))); } };
+  const noscript = (t) => { usedBase = true; return rewriteHtmlText(t, { ...h, base, baseFixed: true, inNoscript: true, charset: h.charset || charset, inject: h.inject && (() => '') }); };
   const css = (t) => { const v = R.css(t); if (v !== t) usedBase = true; return v; };
   const mark = () => { before += out; out = ''; };
 
@@ -124,16 +139,16 @@ function createStream(h) {
       if (raw) {
         let e = rawEnd(s, raw, rawStart, rawFrom);
         if (e === -1) {
-          if (!last) { const at = i; rawFrom = Math.max(rawStart, n - raw.length - 3) - at; rawStart -= at; wait(at); return; }
+          if (!last) { const at = i; rawFrom = Math.max(rawStart, n - raw.length - 3) - at; rawStart -= at; wait(at); if (!late) { retryAt = 0; tail = buf.slice(Math.max(rawStart, buf.length - raw.length - 2)); } return; }
           e = n;
         }
         if (rawText) { const t = s.slice(rawStart, e); copy(rawStart); const v = rawText(t); if (v !== t) { out += v; done = e; } }
         i = e;
         if (rawDrop) { // (rawEnd saw the start of the closing tag; the rest of it may be in the next piece)
-          const g = e < n ? s.indexOf('>', e) : n; if (g === -1 && !last) { rawText = () => ''; rawStart = rawFrom = 0; done = e; buf = s.slice(e); return; }
+          const g = e < n ? s.indexOf('>', e) : n; if (g === -1 && !last) { rawText = () => ''; rawStart = rawFrom = retryAt = 0; done = e; buf = s.slice(e); return; }
           done = i = g === -1 || g === n ? n : g + 1;
         }
-        raw = ''; rawText = null; rawDrop = false;
+        raw = ''; rawText = null; rawDrop = late = false;
       }
       i = s.indexOf('<', i);
       if (i === -1) { copy(n); buf = ''; retryAt = 0; return; }
@@ -223,11 +238,11 @@ function createStream(h) {
       if (foreign && BREAKOUT.has(name)) { foreign = ''; depth = 0; }
       if (!st.ready && !injected) {
         if (name === 'body' || (!headAt && !inert && !IN_HEAD.has(name))) st.ready = true;
-        else if (!inert && (name === 'noscript' || name === 'template')) inert = name;
+        else if (!inert && name === 'template') inert = name;
       }
       if ((list.length || name === 'form' || name === 'base') && !edit(name, list, at, nameEnd, e)) {
         copy(at); done = after;
-        return name === 'script' ? rawFollows(name, after, selfClosing, (t) => { if (!injected) importMap(t); return ''; }, true) : after;
+        return name === 'script' ? rawFollows(name, after, selfClosing, (t) => { if (!injected && isType(list, 'importmap')) importMap(t); return ''; }, true) : after;
       }
       if (st.again) return after;
 
@@ -237,14 +252,14 @@ function createStream(h) {
       }
       if (name === 'svg' || name === 'math') { if (!selfClosing && (!foreign || foreign === name)) { foreign = name; depth++; } return after; }
       if (name === 'plaintext' && !foreign) { plain = true; copy(n); return n; }
-      if (foreign ? FOREIGN_RAW.has(name) : RAW.has(name)) {
-        return rawFollows(name, after, selfClosing, name === 'style' ? css : name === 'script' && isType(list, 'importmap') ? importMap : null, false);
+      if (foreign ? FOREIGN_RAW.has(name) : RAW.has(name) && !(h.inNoscript && name === 'noscript')) {
+        return rawFollows(name, after, selfClosing, name === 'style' ? css : name === 'noscript' ? noscript : name === 'script' && isType(list, 'importmap') ? importMap : null, false);
       }
       return after;
     }
     function rawFollows(name, after, selfClosing, text, drop) {
       if (foreign && selfClosing) return after;
-      raw = name; rawStart = rawFrom = after; rawText = text; rawDrop = drop;
+      raw = name; rawStart = rawFrom = after; rawText = text; rawDrop = drop; late = false;
       return after;
     }
 
@@ -265,9 +280,13 @@ function createStream(h) {
       }
       if (name === 'meta') {
         const he = (get('http-equiv') || '').toLowerCase(), nm = (get('name') || '').toLowerCase();
+        if (!charset) { const m = /^\s*([\w-]+)\s*$/.exec(get('charset') || '') || (he === 'content-type' && /charset\s*=\s*["']?([\w-]+)/i.exec(get('content') || '')); if (m) charset = m[1]; }
         if (he === 'content-security-policy' || he === 'content-security-policy-report-only' || nm === 'referrer' || get('charset') !== undefined || he === 'content-type') return false;
         if (he === 'refresh') { usedBase = true; set('content', mapRefresh(get('content') || '', R.url)); }
       }
+      // Speculation rules name pages to load ahead. Chrome does that whatever the page's security policy says,
+      // so from this computer instead of through the server.
+      if (name === 'script' && isType(list, 'speculationrules')) return false;
       // The page's own import map is merged into ours. (One after ours was sent is rewritten where it is.)
       if (name === 'script' && isType(list, 'importmap') && (!injected || !h.inject)) { st.hold = true; return false; }
       // Modules import by address, which only the import map can redirect, and it has to be complete
@@ -282,11 +301,16 @@ function createStream(h) {
       // settle when it's clicked (inject.js, C.st).
       if (name === 'a' || name === 'form' || name === 'area') {
         const t = get('target');
-        if (t !== undefined && (!t || (name === 'a' ? t[0] === '_' : /^_(?!(self|parent|top)$)/i.test(t)) || (!h.inject && !/^_(self|parent|top)$/i.test(t)))) set('target', '_self');
+        // (In a frame, one for a new tab is the page script's too: it takes the whole tab, see NEWTAB there.)
+        if (t !== undefined && !(h.frame && h.inject && t[0] === '_') && (!t || (name === 'a' ? t[0] === '_' : /^_(?!(self|parent|top)$)/i.test(t)) || (!h.inject && !/^_(self|parent|top)$/i.test(t)))) set('target', '_self');
       }
       const sty = get('style'); if (sty) set('style', css(sty));
 
       if (name === 'form' && get('action') === undefined) { copy(nameEnd); out += ` action="${encodeAttr(`${R.url(h.pageUrl)}`)}"`; }
+      // The page goes out as UTF-8, but its site still expects what's typed in it in its own character set.
+      // The page is sent on in UTF-8, but its forms and its scripts' files are still in what it was in.
+      const own = name === 'form' ? 'accept-charset' : name === 'script' && get('src') !== undefined ? 'charset' : '';
+      if (own && get(own) === undefined) { const c = h.charset || charset; if (c && !/^utf-?8$/i.test(c)) { copy(nameEnd); out += ` ${own}="${encodeAttr(c)}"`; } }
       for (const q of list) {
         if (q.name === 'integrity') { copy(q.a); done = q.b; }
         else if (q.changed) { copy(q.a); out += `${q.name}="${encodeAttr(q.v)}"`; done = q.b; }
@@ -299,9 +323,18 @@ function createStream(h) {
       if (name === 'head' && headAt && !injected) st.ready = true;
     }
   }
-  function isType(list, type) { const q = list.find((x) => x.name === 'type'); return !!q && q.raw.toLowerCase() === type; }
+  function isType(list, type) { const q = list.find((x) => x.name === 'type'); return !!q && q.raw.trim().toLowerCase() === type; }
 
-  function write(s) { if (st.again) return; buf = buf ? buf + s : s; if (buf.length >= retryAt) run(false); }
+  function write(s) {
+    if (st.again) return;
+    buf = buf ? buf + s : s;
+    if (tail !== null) { // (buf isn't put together or read while a long script is coming in)
+      const t = tail + s;
+      if (!CLOSING[raw].test(t)) { tail = t.slice(-raw.length - 2); return; }
+      tail = null; late = true;
+    }
+    if (buf.length >= retryAt) run(false);
+  }
   function end() { if (!st.again) { run(true); st.ready = !st.again; } }
   // What can be sent so far.
   function take() {

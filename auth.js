@@ -20,9 +20,10 @@ function hashUsername(name) {
   return ['scrypt', SCRYPT_USER.N, SCRYPT_USER.r, SCRYPT_USER.p, salt.toString('base64'), hash.toString('base64')].join('$');
 }
 
-// Each check takes 16-32 MB while it runs. At most 4 run at once, however many threads there are (see
-// server.js), so a burst of sign-ins can't use up a small server's memory.
-const MAX_CHECKS = 4, waiting = [];
+// Each check takes 16-32 MB while it runs. At most 2 run at once, however many threads there are (see
+// server.js), so a burst of sign-ins can't use up a small server's memory. (More at once isn't faster either
+// on a fraction of a CPU.)
+const MAX_CHECKS = 2, waiting = [];
 let checks = 0;
 async function verifyPassword(password, stored) {
   if (checks < MAX_CHECKS) checks++; else await new Promise((r) => waiting.push(r)); // (handed the place of one that ends)
@@ -99,11 +100,21 @@ const isUser = (k) => String(k).startsWith('user:'); // (each try is counted by 
 const ALL_MS = 10 * 60 * 1000, ALL_MAX = 50;
 let globalFails = [];
 const recentFails = (now) => (globalFails = globalFails.filter((t) => now - t < ALL_MS));
-function loginBlocked(ip) {
+// Where each person last signed in from. Tries on a name are counted for everywhere else together, but for each of
+// these addresses by itself: otherwise anyone who knows a username could keep its owner out with wrong passwords.
+// For the same reason these don't wait when many others fail. (Their own limit of 5 tries stays.)
+const knownFrom = new Map(), KNOWN_MAX = 5; // name -> addresses, newest last
+const isKnown = (name, ip) => !!knownFrom.get(name)?.includes(ipKey(ip));
+const nameKey = (name, ip) => (isKnown(name, ip) ? `user:${name}@${ipKey(ip)}` : `user:${name}`);
+function rememberAddress(name, ip) {
+  ip = ipKey(ip); knownFrom.set(name, [...(knownFrom.get(name) || []).filter((x) => x !== ip), ip].slice(-KNOWN_MAX));
+}
+function loginBlocked(ip, known) {
   ip = ipKey(ip);
   const s = ipState.get(ip);
   const now = Date.now();
   if (s && s.until > now) return Math.ceil((s.until - now) / 1000);
+  if (known) return 0;
   const all = recentFails(now); // many IPs failing at once: everyone waits until there are fewer
   if (all.length >= ALL_MAX) return Math.ceil((all[all.length - ALL_MAX] + ALL_MS - now) / 1000);
   return 0;
@@ -133,4 +144,4 @@ setInterval(pruneLogins, 10 * 60 * 1000).unref();
 function loginSucceeded(ip) { ipState.delete(ipKey(ip)); if (!isUser(ip)) globalFails.pop(); }
 
 module.exports = { hashPassword, hashUsername, verifyPassword, verifyTotp, newTotpSecret, base32Decode,
-  loginBlocked, loginFailed, loginSucceeded };
+  loginBlocked, loginFailed, loginSucceeded, isKnown, nameKey, rememberAddress };

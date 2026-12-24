@@ -191,13 +191,15 @@ if (!isMainThread && parentPort) {
 // ---- main thread: cache + one worker, so big scripts don't stall other requests ----
 const SMALL = 64 * 1024; // smaller scripts are quicker to rewrite here than to hand over
 const CACHE_MAX = 16 * 1024 * 1024;
-const cache = new Map(); let cacheSize = 0;
+const cache = new Map(), size = (v) => v.length + 100; let cacheSize = 0;
 function cacheGet(k) { const v = cache.get(k); if (v !== undefined) { cache.delete(k); cache.set(k, v); } return v; }
-function cachePut(k, v) {
+// (A script that stays as it was is kept as "", not as its text: that can be a piece cut from a page, and would keep the whole page in memory.)
+function cachePut(k, code, out) {
+  const v = out === code ? '' : out;
   if (v.length > CACHE_MAX / 4) return;
-  if (cache.has(k)) cacheSize -= cache.get(k).length; // two requests rewrote the same script at once
-  cache.set(k, v); cacheSize += v.length;
-  for (const [ok, ov] of cache) { if (cacheSize <= CACHE_MAX) break; cache.delete(ok); cacheSize -= ov.length; }
+  if (cache.has(k)) cacheSize -= size(cache.get(k)); // two requests rewrote the same script at once
+  cache.set(k, v); cacheSize += size(v);
+  for (const [ok, ov] of cache) { if (cacheSize <= CACHE_MAX) break; cache.delete(ok); cacheSize -= size(ov); }
 }
 let worker = null, seq = 0, busy = 0;
 const pending = new Map(), inflight = new Map(); // inflight: script's key -> promise
@@ -245,13 +247,13 @@ function rewriteJsAsync(code, opts = {}, timeoutMs = 15000) {
   if (typeof code !== 'string' || code.indexOf('location') === -1) return Promise.resolve(code);
   const key = crypto.createHash('sha1').update(opts.prelude ? 'p' : 'n').update(opts.module ? 'm' : 's').update(code).digest('base64');
   const hit = cacheGet(key);
-  if (hit !== undefined) return Promise.resolve(hit);
+  if (hit !== undefined) return Promise.resolve(hit || code);
   if (inflight.has(key)) return inflight.get(key); // the same script asked for twice at once
-  if (code.length < SMALL) { let out = code; try { out = rewriteJs(code, opts); } catch {} cachePut(key, out); return Promise.resolve(out); }
+  if (code.length < SMALL) { let out = code; try { out = rewriteJs(code, opts); } catch {} cachePut(key, code, out); return Promise.resolve(out); }
   const job = new Promise((resolve) => {
     const id = ++seq;
     const t = setTimeout(() => { pending.delete(id); resolve(code); }, timeoutMs);
-    pending.set(id, { resolve: (out) => { cachePut(key, out); resolve(out); }, t, code, opts });
+    pending.set(id, { resolve: (out) => { cachePut(key, code, out); resolve(out); }, t, code, opts });
     queue.push(id); pump();
   });
   inflight.set(key, job); job.then(() => inflight.delete(key));

@@ -40,6 +40,9 @@ const ALONE = ['<script>var a="<a href=/x>";</script>', '<script><!-- <script>"<
 test('changes what it should and nothing else', () => {
   for (const [from, to] of CASES) assert.equal(rewriteHtmlText(from, part), to, from);
   for (const html of ALONE) assert.equal(rewriteHtmlText(html, part), html);
+  // (In a frame, the page script settles what a new tab is; a page part has none.)
+  for (const t of ['_blank', '_top']) assert.ok(rewriteHtmlText(`<a href="/x" target=${t}>`, { ...page, frame: true }).includes(`target=${t}`));
+  assert.ok(rewriteHtmlText('<a href="/x" target=_blank>', { ...part, frame: true }).includes('_self'));
 });
 test('comes out the same wherever the page is cut', () => {
   const html = `<!DOCTYPE html><html><head><title>x</title></head><body>${CASES.map((c) => c[0]).filter((c) => !/^<base/.test(c)).join('\n')}${ALONE.filter((a) => /-->$|<\/\w+>$/.test(a)).join('\n')}</body></html>`;

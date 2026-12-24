@@ -196,7 +196,9 @@ form input::placeholder{color:var(--mute);opacity:1}
     var box = root.querySelector('.bar');
     var T = function (fn) { return function (e) { if (e && e.isTrusted) fn(e); }; };
     var stop = function (e) { e.stopPropagation(); };
-    ['keydown', 'keyup', 'keypress', 'input', 'click', 'pointerdown', 'mousedown', 'touchstart', 'focusin'].forEach(function (t) { host.addEventListener(t, stop); });
+    // (Pages act on a paste, a right click or the wheel wherever it happens, and stop it from working in the address box or settings.)
+    ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'click', 'pointerdown', 'mousedown', 'touchstart', 'touchmove', 'focusin',
+      'paste', 'copy', 'cut', 'contextmenu', 'wheel'].forEach(function (t) { host.addEventListener(t, stop); });
     try { if (g.sessionStorage.getItem('__pb_bar') === 'min') box.classList.add('min'); } catch (e) {}
 
     function toast(t) {
@@ -224,7 +226,8 @@ form input::placeholder{color:var(--mute);opacity:1}
     function normalize(input) {
       var s = String(input).trim(); if (!s) return '';
       if (/^https?:\/\//i.test(s)) return s;
-      if (!/\s/.test(s) && /^[^/]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return 'https://' + s;
+      if (!/\s/.test(s) && /^[^/?#@]+\.(?:[a-z\u00a1-\uffff]{2,}|xn--[a-z0-9-]+)(:\d+)?([/?#].*)?$/i.test(s)) return 'https://' + s;
+      if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]\S*)?$/.test(s)) return 'http://' + s; // (few of those have a certificate)
       var e = ENGINES[P.searchEngine] || ENGINES.ddg;
       return (e === ENGINES.ddg && P.ddgLite ? 'https://html.duckduckgo.com/html/?q=' : e[2]) + encodeURIComponent(s);
     }
@@ -476,7 +479,7 @@ form input::placeholder{color:var(--mute);opacity:1}
 
     // ---------- start ----------
     fitSize(); loadPos(); checkReset(P.barReset || 0); paintBar();
-    if (!P.bookmarks) refresh(); // learn which pages are favorites
+    if (!P.bookmarks && P.starButton !== false) refresh(); // learn which pages are favorites (only the star shows it)
     g.document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && cur) refresh(); });
     return {
       update: function (u) { if (cur === (u || '')) return; cur = u || ''; paintBar(); },

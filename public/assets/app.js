@@ -95,7 +95,8 @@
   function makeChrome(prefs) {
     chrome = window.__PB_CHROME({
       mount: $('app'), prefs,
-      api: (path, body) => api(path, body),
+      // (When cookies were cleared is kept here as well: a server that has restarted since would take the old ones back.)
+      api: (path, body) => api(path, body).then((d) => { if (d.cleared) try { localStorage.setItem(lk('pb_cleared'), String(d.cleared)); } catch {} return d; }),
       navigate: (u) => go(u),
       currentUrl: () => '',
       title: () => '',
@@ -125,7 +126,8 @@
     const u = chrome.normalize(input); if (!u) return;
     try { new URL(u); } catch { toast('That address doesn\'t look right'); return; }
     $('progress').hidden = false;
-    try { const r = await api('/launch', { url: u }); location.href = r.go; }
+    let cleared = 0; try { cleared = +localStorage.getItem(lk('pb_cleared')) || 0; } catch {}
+    try { const r = await api('/launch', { url: u, cleared }); location.href = r.go; }
     catch (err) { $('progress').hidden = true; if (err.message !== 'signed out') toast(err.message); }
   }
   window.addEventListener('pageshow', () => { $('progress').hidden = true; });

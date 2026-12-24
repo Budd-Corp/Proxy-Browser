@@ -10,7 +10,7 @@ const { request, startServer, startInternet, open } = require('./helpers');
 const PACK = { '': (b) => b, gzip: zlib.gzipSync, br: zlib.brotliCompressSync, deflate: zlib.deflateSync };
 const SIZES = [0, 1, 5000, 70000, 262144, 262145, 900000];
 const data = Buffer.from(crypto.randomBytes(500000).toString('base64'));
-let net, server, token, tab;
+let net, server, token, tab, sent = 0;
 
 before(async () => {
   net = await startInternet((req, res, url) => {
@@ -21,6 +21,10 @@ before(async () => {
       return res.end(b);
     }
     if (url.pathname === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); return void setTimeout(() => res.end('data: 2\n\n'), 600); }
+    if (url.pathname === '/film') { // about 7 MB a second, in small pieces
+      res.writeHead(200, { 'content-type': 'video/mp4' }); const piece = Buffer.alloc(50000);
+      const timer = setInterval(() => { if (!res.writableNeedDrain) { res.write(piece); sent += piece.length; } }, 7); return void res.on('close', () => clearInterval(timer));
+    }
     if (url.pathname === '/cut') { res.writeHead(200, { 'content-type': 'image/png', 'content-length': +q.get('size') }); res.write(data.subarray(0, 1000)); return void setTimeout(() => res.destroy(), 100); }
     res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>hi');
   });
@@ -46,4 +50,11 @@ test('a stream is passed on as it comes', async () => {
 test('a file that\'s cut off fails', async () => {
   for (const size of [5000, 900000]) assert.ok(await get(`/cut?size=${size}`).then((r) => r.status !== 200, () => true), String(size));
   assert.equal((await get('/file?size=10')).status, 200); // (and the server carries on)
+});
+test('a file isn\'t taken from the site much faster than the browser takes it', async () => {
+  const http = require('http'), gone = new AbortController(); let got = 0; sent = 0;
+  const req = http.request(`${server.base}/p/${tab.addressToken}/http/site.test/film`, { headers: { cookie: tab.cookie, 'sec-fetch-dest': 'video' }, agent: false, signal: gone.signal }, (res) => { res.on('error', () => {}); res.once('data', (d) => { got += d.length; res.pause(); }); });
+  req.on('error', () => {}); req.end();
+  await new Promise((r) => setTimeout(r, 4000)); gone.abort();
+  assert.ok(got > 0); assert.ok(sent < 12e6, `${Math.round(sent / 1e6)} MB taken`); // (what the connections on the way hold by themselves is a few MB)
 });

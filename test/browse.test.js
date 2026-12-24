@@ -43,6 +43,7 @@ function site(req, res, url) {
     case '/script.js': return send('text/javascript', 'var h=location.hostname;');
     case '/moved': res.writeHead(302, { location: 'http://other.test/there?x=1' }); return res.end();
     case '/noframe': return send('text/html', '<html><head></head><body>no</body></html>', { 'x-frame-options': 'DENY' });
+    case '/api/hop': res.writeHead(302, { location: '/api/echo?hop', 'set-cookie': 'hop=1; Path=/' }); return res.end();
     case '/api/echo': return send('application/json', '{"ok":true}', { 'set-cookie': 'csrf=t0k; Path=/' });
     case '/favicon.ico': return send('image/png', PNG);
     default: res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('nope');
@@ -118,8 +119,8 @@ function checkPage(html, t, frame) {
   assert.match(html, frame ? /<head><meta charset="utf-8"><script>window\.__PB=/ : /<head><meta charset="utf-8"><link rel="icon" href="\/__pb\/i\/[^"]+"><script>window\.__PB=/);
   for (const part of [`href="${p}other.test/x?a=1"`, `href="${p}site.test/sub/page"`, 'href="mailto:a@b.test"', `src="${p}cdn.test/i.png"`,
     `srcset="${p}site.test/a.png 1x, ${p}site.test/b.png 2x"`, `href="${p}site.test/style.css"`, `url(${p}site.test/bg.png)`, `${p}inner.test/q`,
-    `${p}site.test/p.png`, `action="${p}site.test/`, 'target="_self"', 'type="importmap"', 'Grüße']) assert.ok(html.includes(part), `missing from the page: ${part}\n${html}`);
-  assert.doesNotMatch(html, /integrity=|http-equiv="Content-Security-Policy"|target="_blank"/i);
+    `${p}site.test/p.png`, `action="${p}site.test/`, `target="${frame ? '_blank' : '_self'}"`, 'type="importmap"', 'Grüße']) assert.ok(html.includes(part), `missing from the page: ${part}\n${html}`);
+  assert.doesNotMatch(html, /integrity=|http-equiv="Content-Security-Policy"/i); // (in a frame, the page script settles a link for a new tab)
 }
 
 describe('pages', () => {
@@ -182,8 +183,8 @@ describe('pages', () => {
       const r = await get(at('site.test/'), DOC);
       checkPage(r.text, tab.addressToken); assert.match(net.last('site.test/').headers['user-agent'], /Chrome\/\d+/);
       const pic = await get(at('site.test/pic'), { 'sec-fetch-dest': 'image' }); assert.equal(pic.headers['content-length'], String(PNG.length));
-      const data = await get(at('site.test/data.gz'), { 'sec-fetch-dest': 'empty' }); // (unpacked on the server: its length no longer fits)
-      assert.equal(data.text, '{"a":1}'.repeat(99)); assert.equal(data.headers['content-length'], undefined);
+      const data = await get(at('site.test/data.gz'), { 'sec-fetch-dest': 'empty' }); // (unpacked on the server: the length it came with no longer fits)
+      assert.equal(data.text, '{"a":1}'.repeat(99)); assert.equal(data.headers['content-length'], String(data.text.length));
     } finally { await prefs({ impersonate: false }); }
   });
 });
@@ -220,6 +221,11 @@ describe('files and requests from pages', () => {
     assert.match(got.headers.cookie, /sid=abc/); assert.doesNotMatch(got.headers.cookie, /pb_/);
     assert.equal(got.headers['x-real-ip'], undefined); assert.equal(got.headers['x-custom'], undefined);
     assert.match(decodeURIComponent(r.headers['x-pb-cookie']), /csrf=t0k/);
+  });
+  test('a cookie set by a redirect is told with the reply it leads to', async () => {
+    const h = { referer: server.base + at('site.test/'), 'sec-fetch-dest': 'empty' }, to = (await get(at('site.test/api/hop'), h)).headers.location;
+    const told = async () => JSON.parse(decodeURIComponent((await get(to, h)).headers['x-pb-cookie'])).n;
+    assert.deepEqual(await told(), ['csrf', 'hop']); assert.deepEqual(await told(), ['csrf']); // (once)
   });
   test('reloading a real path looks up the tab\'s site first', async () => {
     await get(`/p/${tab.addressToken}/__top`, { 'content-type': 'application/json' }, { method: 'POST', body: '{"url":"http://site.test/a"}' });

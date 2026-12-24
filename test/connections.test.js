@@ -3,14 +3,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-// A stand-in for impit: each client is one connection, which can be dead (it never answers).
-const made = [];
+// A stand-in for impit: each client is one connection, which can be dead (it never answers) or closing
+// (everything on it fails with that error).
+const made = []; let allClosing = null;
 class Impit {
-  constructor() { this.dead = false; this.asked = []; made.push(this); }
+  constructor() { this.dead = false; this.closing = allClosing; this.asked = []; made.push(this); }
   fetch(url, { method, signal }) {
     this.asked.push(method);
     return new Promise((resolve, reject) => {
       signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      if (this.closing) return void setTimeout(() => reject(this.closing), 10);
       if (!this.dead) setTimeout(() => resolve(new Response('ok', { status: 200 })), 10);
     });
   }
@@ -27,7 +29,7 @@ async function run(t, p) {
   for (let ms = 0; ms <= 40000; ms += 10) { for (let i = 0; i < 8; i++) await null; await new Promise(setImmediate); if (out !== undefined) return [out, ms]; t.mock.timers.tick(10); }
   assert.fail('no answer');
 }
-const start = (t) => { made.length = 0; t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 }); return person(); };
+const start = (t) => { made.length = 0; allClosing = null; t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 }); return person(); };
 
 test('requests to a site share a connection, and each site has its own', async (t) => {
   const s = start(t);
@@ -63,4 +65,27 @@ test('a slow answer isn\'t asked for twice while the site is talking', async (t)
   const slow = ask(s); // sent right after an answer, like a page waiting for news
   assert.equal((await run(t, slow))[0], 'ETIMEDOUT');
   assert.deepEqual(made.map((c) => c.asked.length), [2, 0]);
+});
+// What impit says when a site closes a connection with requests on it, resets it, or turns a request away unread.
+const CLOSED = Object.assign(new Error('Remote protocol error occurred.'), { name: 'RemoteProtocolError' });
+const inside = (what) => Object.assign(new Error(`The internal HTTP library has thrown an error:\nreqwest::Error {\n kind: Request, source: hyper_util::client::legacy::Error(\n SendRequest,\n hyper::Error(\n ${what}`), { name: 'HTTPError' });
+const RESET = inside('Io, Os { code: 104, kind: ConnectionReset, message: "Connection reset by peer" }'), REFUSED = inside('Http2, Error { kind: Reset( StreamId( 17, ), REFUSED_STREAM, Remote, ) }');
+test('requests on a connection that\'s being closed all load on one new one', async (t) => {
+  for (const why of [CLOSED, RESET, REFUSED]) {
+    const s = start(t); await run(t, ask(s)); made[0].closing = why;
+    const [all] = await run(t, Promise.all([1, 2, 3, 4, 5, 6].map(() => ask(s))));
+    assert.deepEqual(all, [200, 200, 200, 200, 200, 200]); assert.deepEqual(made.map((c) => c.asked.length), [7, 6]);
+    t.mock.timers.reset();
+  }
+});
+test('a form is only sent again if it was turned away unread', async (t) => {
+  const s = start(t); await run(t, ask(s)); made[0].closing = CLOSED;
+  assert.equal((await run(t, ask(s, 'POST')))[0], 'EIMPIT'); assert.equal(made.length, 1);
+  made[0].closing = REFUSED;
+  assert.equal((await run(t, ask(s, 'POST')))[0], 200); assert.equal(made.length, 2);
+});
+test('a site that keeps closing connections is given up on', async (t) => {
+  const s = start(t); allClosing = CLOSED;
+  const [code, ms] = await run(t, ask(s)); assert.equal(code, 'EIMPIT'); assert.ok(ms < 1000, `${ms} ms`);
+  assert.deepEqual(made.map((c) => c.asked.length), [1, 1, 1]);
 });

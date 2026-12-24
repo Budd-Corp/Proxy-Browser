@@ -49,7 +49,7 @@ async function startServer(env = {}, root = ROOT) {
     try { r.json = JSON.parse(r.text); } catch {}
     return r;
   };
-  return { port, base, appOrigin, api, log: () => log, stop: () => { child.kill(); return exited; } };
+  return { port, base, appOrigin, api, pid: child.pid, log: () => log, stop: () => { child.kill(); return exited; } };
 }
 
 const cookieHeader = (res) => (res.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ');

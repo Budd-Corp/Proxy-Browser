@@ -18,6 +18,13 @@
  *  - Request headers that could reveal your IP are never passed on.
  *  - With no PASSWORD_HASH set, the server only answers this computer (localhost).
  */
+// The C library's allocator keeps big blocks for reuse once it has seen one freed, separately for every thread. Password
+// checks need 16-32 MB each, on whichever of the threads below is free, so every sign-in (a wrong one too) left up to 16 MB
+// behind until a 512 MB server ran out. With a fixed limit, big blocks go straight back to the system. It's only read when
+// a program starts, so the server starts itself once more with it (the same process, about 20 ms).
+if (require.main === module && process.platform === 'linux' && process.execve && !process.env.MALLOC_MMAP_THRESHOLD_) {
+  process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], { ...process.env, MALLOC_MMAP_THRESHOLD_: '131072' });
+}
 // Compiled code is kept on disk (filled during `npm ci` by package.json's postinstall), so a cold
 // start, e.g. after the free plan's sleep, loads faster. Needs Node 22.1+; skipped otherwise.
 try { require('module').enableCompileCache?.(require('path').join(__dirname, '.node-cache')); } catch {}
@@ -34,7 +41,7 @@ const { errorPage } = require('./lib/pages');
 const { api, ui } = require('./lib/api');
 const { mountLaunch } = require('./lib/launch');
 const { mountTabIcons } = require('./lib/tabicons');
-const { mountBrowse } = require('./lib/browse');
+const { mountProxied, mountBrowse } = require('./lib/browse');
 const { onUpgrade } = require('./lib/websockets');
 const { startAdblock } = require('./lib/adblock');
 const { warmImpit } = require('./lib/outbound');
@@ -44,7 +51,9 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.TRUST_PROXY ? +process.env.TRUST_PROXY || process.env.TRUST_PROXY : (ON_RENDER ? 1 : false));
 
-// The order matters: a request goes to the first of these that takes it.
+// The order matters: a request goes to the first of these that takes it. (Addresses under /p/ are nearly all
+// of them, and nothing else takes those.)
+mountProxied(app);
 app.use('/__pb/api', api);
 app.use('/__pb/ui', ui);
 mountLaunch(app);

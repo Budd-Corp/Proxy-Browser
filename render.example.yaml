@@ -30,6 +30,16 @@ services:
     runtime: static
     buildCommand: echo "window.PB_API=\"$PB_API\";" > public/config.js
     staticPublishPath: public
+    headers:                   # no other page may show the app inside itself (the same as when it runs on your computer)
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Content-Security-Policy
+        value: frame-ancestors 'none'
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
     envVars:
       - key: PB_API            # the address of the service above
         sync: false

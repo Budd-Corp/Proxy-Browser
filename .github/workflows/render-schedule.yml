@@ -32,6 +32,8 @@ on:
         options: [manual, cron]
         default: manual
 
+permissions: {} # (it only talks to Render, so GitHub's own token gets nothing)
+
 concurrency: render-opening-hours
 
 env:

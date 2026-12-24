@@ -106,6 +106,7 @@ nothing in the app to add or change them.
   A code can't be used twice. After 5 failed tries from one IP, that IP is locked out for 15 minutes,
   and the lockout doubles each time, up to 24 hours. An IP's count is forgotten a day after its last failed try.
   IPv6 addresses count per /64, the block one connection gets. After 50 failed tries from anywhere within 10 minutes, everyone has to wait.
+  Wrong tries on a username count too, but don't keep its owner out at an address they signed in from since the server started.
 - **Session:** signing in gives the app a random 256-bit token. Only the app's own address holds it,
   and settings changes only work with it. Sessions end after 30 minutes of inactivity or 12 hours.
   You can change these limits with `SESSION_IDLE_MINUTES` and `SESSION_MAX_HOURS`. Signing out, or changing
