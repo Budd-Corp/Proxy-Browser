@@ -33,6 +33,7 @@ const { mountPageScripts } = require('./lib/pagescripts');
 const { errorPage } = require('./lib/pages');
 const { api, ui } = require('./lib/api');
 const { mountLaunch } = require('./lib/launch');
+const { mountMove } = require('./lib/move');
 const { mountTabIcons } = require('./lib/tabicons');
 const { mountBrowse } = require('./lib/browse');
 const { onUpgrade } = require('./lib/websockets');
@@ -48,6 +49,7 @@ app.set('trust proxy', process.env.TRUST_PROXY ? +process.env.TRUST_PROXY || pro
 app.use('/__pb/api', api);
 app.use('/__pb/ui', ui);
 mountLaunch(app);
+mountMove(app);
 mountPageScripts(app);
 mountTabIcons(app);
 mountBrowse(app);

@@ -57,7 +57,18 @@ new addresses, change the two `name:` lines in `render.example.yaml` and create 
 the old server (`JAR_SECRET` and any `..._PROFILE_1` ones too), and set `APP_ORIGIN` and `PB_API` to the new
 addresses. If you use the opening-hours timer (`.github/workflows/render-schedule.yml`), put the
 new services' IDs in the repository secret `RENDER_SERVICES`, then suspend or delete the old
-services. Favorites, settings and site logins are kept by your browser per address, so they start over.
+services. Your browser keeps favorites, settings and site logins per address, so they start over, but site logins can be moved:
+
+1. Both servers must run this version and have the same `JAR_SECRET`. On the new server set `MOVE_FROM` to the old
+   server's address (where sites load, not the app's); on the old one set `MOVE_TO` to the new server's. Both must be running.
+2. In the browser you used the old address with, sign in to the new app, open any site, then open
+   `/__pb/move` on the new server's address and follow it. For sites you used at the old address, the logins from
+   there replace the new ones. Do this within 30 days of last using the old address.
+3. Remove `MOVE_FROM` and `MOVE_TO`, and suspend the old server again. While they're set, a site you open could ask
+   the old address for the same data (it would still need your click on "Send").
+
+Cookies and sites' localStorage move. What sites keep in IndexedDB doesn't, so a few may still ask you to sign in.
+A site or captcha can also still treat the move as a new visit.
 
 ## Change your password or 2FA
 
