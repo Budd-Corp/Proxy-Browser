@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="theme-color" content="#16181c">
+<title>Proxy Browser</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="card" autocomplete="on">
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><path d="M4 24h40M24 4c6 6 8 13 8 20s-2 14-8 20M24 4c-6 6-8 13-8 20s2 14 8 20" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+    <h1>Proxy Browser</h1>
+    <p class="muted">Sign in to start browsing.</p>
+    <label for="username">Username</label>
+    <input id="username" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <div id="codeWrap">
+      <label for="code">6-digit code from your authenticator app <span class="muted">(if 2FA is on)</span></label>
+      <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123 456">
+    </div>
+    <button class="primary" type="submit" id="loginBtn">Sign in</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </form>
+</section>
+
+<section id="app" class="app" hidden>
+  <div id="progress" class="progress" hidden></div>
+
+  <main class="stage">
+    <div id="start" class="start">
+      <div class="hero">
+        <h2>Where to?</h2>
+        <p class="muted">Sites open in this tab and load on the server, so they see the connection shown below, never your own IP. Use the round toolbar to type an address, go back or come back here.</p>
+        <div class="quick" id="quick" role="list"></div>
+      </div>
+      <div class="under">
+        <div class="qhelpw" id="qhelpw" inert><div><p class="muted small qhelp" id="qhelp">Press and hold a favorite to drag it, or focus it and use Alt + Left / Right. Tap the pencil to edit, then Done to save.</p></div></div>
+        <div class="sr" id="qlive" role="status" aria-live="polite"></div>
+        <button id="pill" class="pill" type="button" title="Connection settings"><span class="dot"></span><span id="pillText">Checking…</span></button>
+      </div>
+    </div>
+  </main>
+</section>
+
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="assets/chrome-ui.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

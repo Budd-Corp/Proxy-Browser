@@ -1,0 +1,35 @@
+# An example: pick your own two names, then create a Blueprint in Render with this file as its Blueprint Path.
+# The names become the public addresses (<name>.onrender.com, plus a few letters if it's taken). Render
+# never changes a service's address afterwards, even if the service is renamed.
+services:
+  # Where sites load (and the settings API).
+  - type: web
+    name: my-browser-pages
+    runtime: node
+    plan: free
+    region: frankfurt          # where sites see you from in "Server's IP" mode
+    buildCommand: npm ci
+    startCommand: node --max-old-space-size=256 --max-semi-space-size=8 server.js   # (what `npm start` runs; npm itself adds a second)
+    healthCheckPath: /
+    envVars:
+      - key: USERNAME_HASH     # from `npm run setup` (until it's set, your username is "owner")
+        sync: false
+      - key: PASSWORD_HASH     # from `npm run setup`
+        sync: false
+      - key: TOTP_SECRET       # from `npm run setup`
+        sync: false
+      - key: APP_ORIGIN        # the app's address, e.g. https://my-browser.onrender.com
+        sync: false
+      - key: JAR_SECRET        # seals the saved site cookies; lets you change password/2FA without losing site logins
+        generateValue: true
+      - key: NODE_VERSION
+        value: "26"
+  # The app (sign-in, settings, start page) on an origin of its own.
+  - type: web
+    name: my-browser
+    runtime: static
+    buildCommand: echo "window.PB_API=\"$PB_API\";" > public/config.js
+    staticPublishPath: public
+    envVars:
+      - key: PB_API            # the address of the service above
+        sync: false

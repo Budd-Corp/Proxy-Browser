@@ -1,0 +1,76 @@
+# Opens and closes both Render services, for example:
+#   Mon–Fri 07:40  both services are resumed and the latest commit is deployed (backup at 07:55)
+#   Mon–Thu 16:00  both services are suspended
+#   Fri     14:30  both services are suspended (every weekday also has a backup close at 16:10)
+# The timer is on cron-job.org, not here: GitHub's own schedule started runs hours late. Its jobs
+# start this workflow through GitHub's API, with this body ("open" or "close"):
+#   {"ref":"main","inputs":{"action":"open","source":"cron"}}
+# "source" only sets the name of the run: "Open services (cron)" rather than "(manual)".
+#
+# Nothing else starts the services between closing and the next morning or at weekends: a suspended
+# service doesn't wake for visits or deploy on pushes. You can still start them yourself any time:
+# "Run workflow" with "open" in the Actions tab, or Resume in Render. A service started by hand keeps
+# running until the next timed close, or until you run "close". "open" only touches a service that is
+# suspended, so the backup never redeploys one that is already running.
+#
+# Needs two repository secrets: RENDER_API_KEY (Render → Account settings → API keys) and RENDER_SERVICES
+# (below). The log of each run calls the services 1 and 2, not by their IDs.
+name: Render opening hours
+run-name: ${{ inputs.action == 'open' && 'Open' || 'Close' }} services (${{ inputs.source }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: open (resume and deploy if suspended) or close (suspend)
+        type: choice
+        options: [open, close]
+        required: true
+      source:
+        description: who started it (leave on manual; cron-job.org sends cron)
+        type: choice
+        options: [manual, cron]
+        default: manual
+
+concurrency: render-opening-hours
+
+env:
+  # A repository secret, so the IDs aren't in this file: the server's and the app's, with a space between
+  # (srv-... srv-..., from each service's address in Render's dashboard).
+  SERVICES: ${{ secrets.RENDER_SERVICES }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open or close
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_API_KEY}" ]; then echo "::error::Add the RENDER_API_KEY repository secret"; exit 1; fi
+          if [ -z "${SERVICES}" ]; then echo "::error::Add the RENDER_SERVICES repository secret"; exit 1; fi
+          for s in ${SERVICES}; do echo "::add-mask::$s"; done
+          call() { # method path [body]
+            local code
+            code=$(curl -sS -o /tmp/out -w '%{http_code}' -X "$1" "https://api.render.com/v1$2" \
+              -H "Authorization: Bearer ${RENDER_API_KEY}" -H 'Accept: application/json' -H 'Content-Type: application/json' \
+              ${3:+--data "$3"})
+            echo "$1 service $n -> $code"
+            [ "$code" -lt 300 ] || { jq -r ".message // empty" /tmp/out || true; return 1; }
+          }
+          echo "Action: ${ACTION}"
+          n=0
+          for s in ${SERVICES}; do
+            n=$((n + 1))
+            if [ "${ACTION}" = open ]; then
+              call GET "/services/$s"
+              if [ "$(jq -r .suspended /tmp/out)" != suspended ]; then echo "service $n is already running"; continue; fi
+              call POST "/services/$s/resume"
+              call POST "/services/$s/deploys" '{"clearCache":"do_not_clear"}'
+            else
+              call POST "/services/$s/suspend"
+            fi
+          done

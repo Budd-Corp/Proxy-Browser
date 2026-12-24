@@ -1,0 +1,90 @@
+:root{color-scheme:light dark;
+  --bg:light-dark(#efece6,#121316);--bar:light-dark(#fbfaf7,#1c1e22);--field:light-dark(#e6e2da,#2a2d33);
+  --ink:light-dark(#17181b,#ece8e1);--mute:light-dark(#66625b,#9d988f);--line:light-dark(#d6d1c7,#33363d);
+  --acc:light-dark(#c93a22,#ff7a5c);--accInk:light-dark(#fff,#1a0b06);
+  --ok:light-dark(#1f8a4c,#4fd08a);--warn:light-dark(#a86a00,#f0b545);--bad:light-dark(#c0262d,#ff6b6b);
+  --glass:light-dark(rgb(251 250 247/.62),rgb(28 30 34/.55));--glass2:light-dark(rgb(251 250 247/.78),rgb(28 30 34/.74));--blur:blur(18px) saturate(1.6);
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html.rt{--glass:var(--bar);--glass2:var(--bar);--blur:none}
+@media (prefers-reduced-transparency:reduce){:root{--glass:var(--bar);--glass2:var(--bar);--blur:none}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font);overflow:hidden}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bar);border-radius:10px;min-height:44px;padding:0 16px}
+button:hover{border-color:var(--mute)}
+button.primary{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-weight:600}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input,select{width:100%;min-height:44px;font-size:16px;background:var(--field);border:1px solid transparent;border-radius:10px;padding:0 12px}
+input:focus,select:focus{border-color:var(--acc);outline:none}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px}
+.muted{color:var(--mute)}.small{font-size:14px}
+.err{color:var(--bad);min-height:1.5em;margin:10px 0 0;font-size:14px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* sign-in */
+.login{height:100%;display:grid;place-items:center;padding:16px;background:
+  radial-gradient(circle at 20% 10%,color-mix(in srgb,var(--acc) 22%,transparent),transparent 45%),var(--bg)}
+.card{width:min(380px,100%);background:var(--bar);border:1px solid var(--line);border-radius:18px;padding:28px}
+.card h1{font-size:34px;line-height:1.05;margin:12px 0 4px}
+.card .mark{width:44px;height:44px;color:var(--acc)}
+.card button{width:100%;margin-top:20px}
+#code{letter-spacing:.3em;font-variant-numeric:tabular-nums}
+
+/* app */
+.app{height:100%;display:flex;flex-direction:column}
+.pill{background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);display:inline-flex;align-items:center;gap:8px;max-width:100%;white-space:nowrap;border-radius:999px;font-size:14px;margin-top:12px;align-self:flex-start;min-height:36px}
+.pill span:last-child{overflow:hidden;text-overflow:ellipsis}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute);flex:none}
+.pill.ok .dot{background:var(--ok)}.pill.warn .dot{background:var(--warn)}.pill.bad .dot{background:var(--bad)}
+.progress{position:fixed;top:0;left:0;right:0;z-index:6;height:3px;background:linear-gradient(90deg,transparent,var(--acc),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:slide 1s linear infinite}
+@keyframes slide{from{background-position:-40% 0}to{background-position:140% 0}}
+.stage{position:relative;flex:1}
+.start{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);overflow:auto;padding:24px max(24px,8vw);background:
+  radial-gradient(circle at 78% 18%,color-mix(in srgb,var(--acc) 26%,transparent),transparent 38%),
+  radial-gradient(circle at 12% 88%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 42%),
+  linear-gradient(160deg,color-mix(in srgb,var(--acc) 12%,var(--bg)),var(--bg) 60%)}
+.hero{grid-row:2;min-width:0}.under{grid-row:3;align-self:start;min-width:0;padding-top:10px}
+.start h2{font-size:clamp(36px,7vw,56px);line-height:1.05;margin:0 0 10px}
+.start p{max-width:36em;margin:0 0 24px}
+.quick{display:flex;flex-wrap:wrap;gap:12px;max-height:46vh;overflow:auto;padding:12px;margin:-12px}
+.chipw{position:relative;display:inline-flex}
+.chip{display:inline-flex;align-items:center;gap:8px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);padding:0 18px}
+.chip.hasfav{padding-left:10px}
+.chip.ghost{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--mute);padding:0 16px}
+.chip.ghost:hover,.chip.ghost:focus-visible{color:var(--ink)}
+.chip svg{width:16px;height:16px}
+.fav{width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--acc);color:var(--accInk);font-size:12px;font-weight:700;line-height:1;overflow:hidden}
+.fav.img{background:transparent}
+.fav img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+.quick.cz .chipw[data-id] .chip{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.quick.cz .chipw[data-id] .chip img{-webkit-user-drag:none;pointer-events:none}
+.pen{position:absolute;top:-8px;right:-6px;z-index:1;width:26px;height:26px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
+.pen::after{content:"";position:absolute;inset:-8px;border-radius:50%}
+.pen svg{width:13px;height:13px}
+.pen:hover{background:color-mix(in srgb,var(--glass) 70%,var(--acc))}
+.chipw.ph{border-radius:999px;border:2px dashed var(--line);background:color-mix(in srgb,var(--field) 40%,transparent)}
+.chipw.lift{position:fixed;z-index:20;margin:0;pointer-events:none;will-change:transform}
+.chipw.lift .chip{transform:scale(1.05);cursor:grabbing;box-shadow:0 8px 18px #0006;transition:none}
+/* the help text is always in the page; its row grows from 0, pushing the server IP down and leaving the favorites where they are */
+.qhelpw{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s ease,visibility 0s .28s;visibility:hidden}
+.qhelpw>div{overflow:hidden}
+.qhelpw.on{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .28s ease,visibility 0s}
+.qhelp{margin:10px 0 0;padding-bottom:12px;opacity:0;transform:translateY(-6px);transition:opacity .25s ease,transform .25s ease}
+.qhelpw.on .qhelp{opacity:1;transform:none;transition-delay:.06s}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pop{position:fixed;z-index:15;margin:0;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--glass2);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:0 14px 40px #0005;animation:popin .12s ease-out}
+@keyframes popin{from{opacity:0;transform:translateY(-4px)}}
+.pop label:first-child{margin-top:0}
+.pop input{min-height:40px;font-size:15px;background:var(--field)}
+.pop input[aria-invalid=true]{border-color:var(--bad)}
+.pop .err{min-height:0;margin:8px 0 0}
+.pop-act{display:flex;align-items:center;gap:8px;margin-top:12px}
+.pop-act button{min-height:40px;padding:0 14px}
+.pop-act .grow{flex:1}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;max-width:90vw}
+

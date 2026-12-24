@@ -1,0 +1,9 @@
+node_modules/
+.env
+public/config.js
+.node-cache/
+.adlists*
+# Your own details (the .example files are the shared ones)
+render.yaml
+.env.*
+!.env.example

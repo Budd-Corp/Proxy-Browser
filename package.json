@@ -1,0 +1,33 @@
+{
+  "name": "proxy-browser",
+  "version": "1.0.0",
+  "description": "A browser-in-a-page that loads sites through your own server or an HTTP/HTTPS/SOCKS proxy, behind password + 2FA.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --max-old-space-size=256 --max-semi-space-size=8 server.js",
+    "setup": "node setup.js",
+    "test": "node --test test/*.test.js",
+    "postinstall": "node -e \"try{require('module').enableCompileCache(process.cwd()+'/.node-cache');for(const m of ['express','htmlparser2','dom-serializer','tough-cookie','impit','https-proxy-agent','http-proxy-agent','socks-proxy-agent','./auth','./jsrewrite','./htmlstream'])try{require(m)}catch{}}catch{}\" && node lib/adblock.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "dom-serializer": "^3.2.0",
+    "express": "^5.3.0",
+    "htmlparser2": "^12.0.0",
+    "http-proxy-agent": "^9.1.0",
+    "https-proxy-agent": "^9.1.0",
+    "impit": "^0.14.10",
+    "meriyah": "^7.4.7",
+    "qrcode": "^1.5.4",
+    "socks-proxy-agent": "^10.1.0",
+    "tough-cookie": "^6.1.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "devDependencies": {
+    "parse5": "^8.1.1"
+  }
+}
