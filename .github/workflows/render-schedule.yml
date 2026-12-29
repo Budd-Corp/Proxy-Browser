@@ -15,6 +15,12 @@
 #
 # Needs two repository secrets: RENDER_API_KEY (Render → Account settings → API keys) and RENDER_SERVICES
 # (below). The log of each run calls the services 1 and 2, not by their IDs.
+#
+# Spare accounts (optional): add RENDER_API_KEY_2 and RENDER_SERVICES_2 (and _3 for a third). "open" tries
+# account 1 first and only goes on to the next if a service can't be resumed (say Render suspended it for
+# billing) or its deploy fails; what it had started on that account is suspended again. "close" suspends
+# the services of every account. Each account's services have their own addresses, so the one you visit
+# depends on which account opened (the run's summary says). This is checked when "open" runs, not all day.
 name: Render opening hours
 run-name: ${{ inputs.action == 'open' && 'Open' || 'Close' }} services (${{ inputs.source }})
 
@@ -36,43 +42,98 @@ permissions: {} # (it only talks to Render, so GitHub's own token gets nothing)
 
 concurrency: render-opening-hours
 
-env:
-  # A repository secret, so the IDs aren't in this file: the server's and the app's, with a space between
-  # (srv-... srv-..., from each service's address in Render's dashboard).
-  SERVICES: ${{ secrets.RENDER_SERVICES }}
-
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 60
     steps:
       - name: Open or close
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          # Repository secrets, so the IDs aren't in this file. Each SERVICES is the server's and the app's,
+          # with a space between (srv-... srv-..., from each service's address in Render's dashboard).
+          KEY_1: ${{ secrets.RENDER_API_KEY }}
+          SERVICES_1: ${{ secrets.RENDER_SERVICES }}
+          KEY_2: ${{ secrets.RENDER_API_KEY_2 }}
+          SERVICES_2: ${{ secrets.RENDER_SERVICES_2 }}
+          KEY_3: ${{ secrets.RENDER_API_KEY_3 }}
+          SERVICES_3: ${{ secrets.RENDER_SERVICES_3 }}
           ACTION: ${{ inputs.action }}
         run: |
-          set -euo pipefail
-          if [ -z "${RENDER_API_KEY}" ]; then echo "::error::Add the RENDER_API_KEY repository secret"; exit 1; fi
-          if [ -z "${SERVICES}" ]; then echo "::error::Add the RENDER_SERVICES repository secret"; exit 1; fi
-          for s in ${SERVICES}; do echo "::add-mask::$s"; done
+          set -uo pipefail
+          accounts=""
+          for a in 1 2 3; do
+            k="KEY_$a"; v="SERVICES_$a"
+            if [ -z "${!k}" ] && [ -z "${!v}" ]; then continue; fi
+            if [ -z "${!k}" ] || [ -z "${!v}" ]; then echo "::error::Account $a needs both its API key and its services secret"; exit 1; fi
+            for s in ${!v}; do echo "::add-mask::$s"; done
+            accounts="$accounts $a"
+          done
+          if [ -z "${accounts}" ]; then echo "::error::Add the RENDER_API_KEY and RENDER_SERVICES repository secrets"; exit 1; fi
+
           call() { # method path [body]
             local code
-            code=$(curl -sS -o /tmp/out -w '%{http_code}' -X "$1" "https://api.render.com/v1$2" \
-              -H "Authorization: Bearer ${RENDER_API_KEY}" -H 'Accept: application/json' -H 'Content-Type: application/json' \
-              ${3:+--data "$3"})
-            echo "$1 service $n -> $code"
-            [ "$code" -lt 300 ] || { jq -r ".message // empty" /tmp/out || true; return 1; }
+            code=$(curl -sS --max-time 30 -o /tmp/out -w '%{http_code}' -X "$1" "https://api.render.com/v1$2" \
+              -H "Authorization: Bearer ${key}" -H 'Accept: application/json' -H 'Content-Type: application/json' \
+              ${3:+--data "$3"}) || return 1
+            [ "$1" = GET ] || echo "$1 service $n -> $code"
+            [ "$code" -lt 300 ] || { echo "$1 service $n -> $code: $(jq -r '.message // empty' /tmp/out)"; return 1; }
           }
-          echo "Action: ${ACTION}"
-          n=0
-          for s in ${SERVICES}; do
-            n=$((n + 1))
-            if [ "${ACTION}" = open ]; then
-              call GET "/services/$s"
-              if [ "$(jq -r .suspended /tmp/out)" != suspended ]; then echo "service $n is already running"; continue; fi
-              call POST "/services/$s/resume"
-              call POST "/services/$s/deploys" '{"clearCache":"do_not_clear"}'
+          wait_live() { # service, the time its deploy was asked for
+            local status="" i
+            for i in $(seq 60); do
+              sleep 10
+              call GET "/services/$1/deploys?limit=1&createdAfter=$2" || continue
+              status=$(jq -r '.[0].deploy.status // empty' /tmp/out)
+              case "$status" in
+                live) echo "service $n is live"; return 0 ;;
+                *_failed|canceled|deactivated) break ;;
+              esac
+            done
+            echo "service $n did not deploy (${status:-no deploy seen})"
+            return 1
+          }
+          open_service() { # service
+            local since
+            call GET "/services/$1" || return 1
+            if [ "$(jq -r .suspended /tmp/out)" = suspended ]; then
+              since=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
+              started="$started $1"
+              call POST "/services/$1/resume" || return 1
             else
-              call POST "/services/$s/suspend"
+              call GET "/services/$1/deploys?status=live&limit=1" || return 1
+              if [ "$(jq length /tmp/out)" != 0 ]; then echo "service $n is already running"; return 0; fi
+              since=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
+              started="$started $1"
             fi
+            call POST "/services/$1/deploys" '{"clearCache":"do_not_clear"}' || return 1
+            wait_live "$1" "$since"
+          }
+
+          echo "Action: ${ACTION}"
+          failed=0
+          for a in ${accounts}; do
+            k="KEY_$a"; v="SERVICES_$a"; key="${!k}"
+            echo "--- account $a"
+            n=0; started=""; ok=1
+            for s in ${!v}; do
+              n=$((n + 1))
+              if [ "${ACTION}" = open ]; then
+                open_service "$s" || { ok=0; break; }
+              else
+                call POST "/services/$s/suspend" || failed=1
+              fi
+            done
+            [ "${ACTION}" = open ] || continue
+            if [ "$ok" = 1 ]; then
+              echo "Open on account $a" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::warning::Account $a could not open"
+            n=0
+            for s in ${!v}; do
+              n=$((n + 1))
+              case " $started " in *" $s "*) call POST "/services/$s/suspend" || true ;; esac
+            done
           done
+          if [ "${ACTION}" = open ]; then echo "::error::No account could open"; exit 1; fi
+          exit "$failed"
